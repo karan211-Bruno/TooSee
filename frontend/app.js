@@ -67,6 +67,9 @@ const els = {
   thumbList: $('#thumbList'),
   thumbHint: $('#thumbHint'),
   sidebarInsertBar: $('#sidebarInsertBar'),
+  sidebarPrintBar: $('#sidebarPrintBar'),
+  btnPrintSelected: $('#btnPrintSelected'),
+  btnPrintSelectedLabel: $('#btnPrintSelectedLabel'),
   thumbTrash: $('#thumbTrash'),
   annotList: $('#annotList'),
   sidebarInfo: $('#sidebarInfo'),
@@ -91,6 +94,7 @@ const els = {
   gotoInput: $('#gotoInput'),
   urlImageDialog: $('#urlImageDialog'),
   urlImageInput: $('#urlImageInput'),
+  printScopeDialog: $('#printScopeDialog'),
   closeConfirmDialog: $('#closeConfirmDialog'),
   dropOverlay: $('#dropOverlay'),
 };
@@ -1341,12 +1345,60 @@ function selectPage(id, { multi = false, range = false, fromSidebar = false } = 
   paintSelectedThumb();
 }
 
+function getSelectedViews() {
+  if (!state.selectedPageIds.size) return [];
+  return state.views.filter((v) => state.selectedPageIds.has(v.id));
+}
+
+function formatPageNumbersSummary(views) {
+  const nums = views
+    .map((v) => state.views.indexOf(v) + 1)
+    .filter((n) => n > 0)
+    .sort((a, b) => a - b);
+  if (!nums.length) return '';
+  const ranges = [];
+  let start = nums[0];
+  let prev = nums[0];
+  for (let i = 1; i < nums.length; i += 1) {
+    if (nums[i] === prev + 1) {
+      prev = nums[i];
+    } else {
+      ranges.push(start === prev ? String(start) : `${start}–${prev}`);
+      start = nums[i];
+      prev = nums[i];
+    }
+  }
+  ranges.push(start === prev ? String(start) : `${start}–${prev}`);
+  const joined = ranges.slice(0, 6).join(', ');
+  return ranges.length > 6 ? `${joined} 외` : `${joined}페이지`;
+}
+
+function updatePrintSelectedButton() {
+  if (!els.sidebarPrintBar || !els.btnPrintSelected || !els.btnPrintSelectedLabel) return;
+  if (!state.doc || state.views.length <= 1) {
+    els.sidebarPrintBar.hidden = true;
+    return;
+  }
+  els.sidebarPrintBar.hidden = false;
+  const selected = getSelectedViews();
+  if (selected.length > 0) {
+    els.btnPrintSelected.classList.add('has-selection');
+    els.btnPrintSelectedLabel.textContent = `선택 인쇄 (${selected.length}페이지)`;
+    els.btnPrintSelected.title = `선택한 ${formatPageNumbersSummary(selected)} 인쇄 (⇧⌘P / Ctrl+Shift+P)`;
+  } else {
+    els.btnPrintSelected.classList.remove('has-selection');
+    els.btnPrintSelectedLabel.textContent = '선택한 페이지 인쇄';
+    els.btnPrintSelected.title = '왼쪽에서 선택한 페이지만 인쇄 (⇧⌘P / Ctrl+Shift+P)';
+  }
+}
+
 function paintSelectedThumb() {
   $$('.thumb.selected').forEach((node) => node.classList.remove('selected'));
   for (const id of state.selectedPageIds) {
     const thumb = state.thumbById.get(id);
     if (thumb) thumb.classList.add('selected');
   }
+  updatePrintSelectedButton();
 }
 
 /* ------------------------------------------------------------------ */
@@ -1586,6 +1638,11 @@ function openPageMenu(id, x, y) {
   menu.dataset.viewId = view.id;
   menu.querySelector('[data-action="duplicate"]').disabled = false;
   menu.querySelector('[data-action="delete"]').disabled = state.views.length <= 1;
+  const pmPrintLabel = $('#pmPrintSelectedLabel');
+  if (pmPrintLabel) {
+    const selCount = state.selectedPageIds.size;
+    pmPrintLabel.textContent = selCount > 1 ? `선택한 ${selCount}페이지 인쇄` : '이 페이지 인쇄';
+  }
   menu.hidden = false;
   menu.style.left = '0px';
   menu.style.top = '0px';
@@ -1624,6 +1681,13 @@ function handlePageMenu(action) {
       break;
     case 'insert-image-url':
       openUrlImageDialog(pos >= 0 ? pos + 1 : null);
+      break;
+    case 'print-selected':
+      if (state.selectedPageIds.size > 1 && state.selectedPageIds.has(view.id)) {
+        printSelectedPages();
+      } else {
+        printDocument([view]);
+      }
       break;
     case 'duplicate':
       duplicatePage(view.id);
@@ -1878,6 +1942,7 @@ async function renderThumbnails() {
   if (!state.doc) {
     if (els.thumbHint) els.thumbHint.hidden = true;
     if (els.sidebarInsertBar) els.sidebarInsertBar.hidden = true;
+    if (els.sidebarPrintBar) els.sidebarPrintBar.hidden = true;
     if (els.thumbTrash) els.thumbTrash.hidden = true;
     return;
   }
@@ -1885,11 +1950,13 @@ async function renderThumbnails() {
   const multi = isMultiPageMode();
   if (els.thumbHint) {
     els.thumbHint.hidden = false;
+    const mod = /Mac/i.test(navigator.platform) ? '⌘' : 'Ctrl';
     els.thumbHint.textContent = multi
-      ? '선택 후 Delete 삭제 · 그림 끌어다 넣기'
+      ? `${mod}·Shift 다중선택 · Del 삭제 · 그림 끌어다 넣기`
       : '왼쪽에 그림을 끌어다 놓으면 페이지 추가';
   }
   if (els.sidebarInsertBar) els.sidebarInsertBar.hidden = false;
+  updatePrintSelectedButton();
   if (els.thumbTrash) els.thumbTrash.hidden = state.views.length <= 1;
 
   // 수백 페이지에서도 빠르게 열리도록 PDF 썸네일은 보이는 것만 나중에 그리고, 이미지 페이지는 즉시 그린다.
@@ -2852,21 +2919,79 @@ async function refreshRecents() {
   }
 }
 
-async function printDocument() {
+function openPrintDialog() {
   if (!state.doc || !state.views.length) return;
   if (state.printing) {
     notify('인쇄를 준비하고 있습니다…');
     return;
   }
+  if (state.views.length <= 1) {
+    printDocument(state.views);
+    return;
+  }
+
+  const selected = getSelectedViews();
+  const cur = currentView();
+  const selBtn = $('#printScopeSelected');
+  const curBtn = $('#printScopeCurrent');
+  const allBtn = $('#printScopeAll');
+
+  if (selected.length > 0) {
+    selBtn.hidden = false;
+    $('#printScopeSelectedTitle').textContent = `선택한 ${selected.length}페이지만 인쇄`;
+    $('#printScopeSelectedDetail').textContent = formatPageNumbersSummary(selected);
+  } else {
+    selBtn.hidden = true;
+  }
+
+  const curNo = cur ? state.views.indexOf(cur) + 1 : 1;
+  const sameAsSelected = selected.length === 1 && cur && selected[0].id === cur.id;
+  curBtn.hidden = !cur || sameAsSelected;
+  $('#printScopeCurrentTitle').textContent = `현재 페이지(${curNo}페이지)만 인쇄`;
+  $('#printScopeCurrentDetail').textContent = '지금 보고 있는 1페이지만 인쇄합니다';
+
+  $('#printScopeAllTitle').textContent = `전체 ${state.views.length}페이지 인쇄`;
+  $('#printScopeAllDetail').textContent = `1–${state.views.length}페이지 전체`;
+
+  // 여러 페이지가 선택된 상태라면 '선택한 페이지 인쇄'를 기본 강조, 아니면 '전체'를 강조
+  const preferSelected = selected.length > 0 && (state.sidebarFocused || selected.length > 1);
+  selBtn.classList.toggle('primary-option', preferSelected);
+  allBtn.classList.toggle('primary-option', !preferSelected);
+
+  els.printScopeDialog.hidden = false;
+}
+
+function printSelectedPages() {
+  if (!state.doc || !state.views.length) return;
+  const selected = getSelectedViews();
+  if (selected.length > 0) {
+    printDocument(selected);
+    return;
+  }
+  const cur = currentView();
+  if (cur) {
+    printDocument([cur]);
+  } else {
+    notify('인쇄할 페이지를 왼쪽 목록에서 선택해 주세요.');
+  }
+}
+
+async function printDocument(targetViews = null) {
+  const viewsToPrint = Array.isArray(targetViews) && targetViews.length ? targetViews : state.views;
+  if (!state.doc || !viewsToPrint.length) return;
+  if (state.printing) {
+    notify('인쇄를 준비하고 있습니다…');
+    return;
+  }
   state.printing = true;
-  const total = state.views.length;
+  const total = viewsToPrint.length;
 
   try {
     const job = await api.printStart();
     if (!job?.jobId) throw new Error('인쇄 작업을 만들 수 없습니다.');
 
     for (let i = 0; i < total; i += 1) {
-      const view = state.views[i];
+      const view = viewsToPrint[i];
       let canvas;
       if (view.page) {
         const scale = Math.max(1, 1500 / Math.max(1, view.baseW, view.baseH));
@@ -2891,7 +3016,7 @@ async function printDocument() {
     notify('인쇄 대화상자를 여는 중…', 600000);
     const result = await api.printFinish(job.jobId);
     if (result?.success) {
-      notify(result.test ? '인쇄 내용을 PDF로 저장했습니다.' : '인쇄 대화상자를 열었습니다.');
+      notify(result.test ? '인쇄 내용을 PDF로 저장했습니다.' : `인쇄 대화상자를 열었습니다 (${total}페이지).`);
     } else {
       const reason = String(result?.failureReason || '');
       if (/cancel|취소/i.test(reason)) notify('인쇄를 취소했습니다.');
@@ -2947,7 +3072,10 @@ async function handleMenu(action) {
       await exportImage();
       break;
     case 'print':
-      await printDocument();
+      openPrintDialog();
+      break;
+    case 'print-selected':
+      printSelectedPages();
       break;
     case 'undo':
       undo();
@@ -3033,7 +3161,27 @@ function bindUi() {
   $('#btnZoomIn').addEventListener('click', () => zoomBy(1.25));
   $('#btnZoomOut').addEventListener('click', () => zoomBy(1 / 1.25));
   $('#btnRotate').addEventListener('click', () => rotateCurrent(90));
-  $('#btnPrint').addEventListener('click', printDocument);
+  $('#btnPrint').addEventListener('click', (event) => {
+    event.stopPropagation();
+    openPrintDialog();
+  });
+  $('#btnPrintSelected')?.addEventListener('click', printSelectedPages);
+  $('#printScopeSelected')?.addEventListener('click', () => {
+    els.printScopeDialog.hidden = true;
+    printSelectedPages();
+  });
+  $('#printScopeCurrent')?.addEventListener('click', () => {
+    els.printScopeDialog.hidden = true;
+    const cur = currentView();
+    if (cur) printDocument([cur]);
+  });
+  $('#printScopeAll')?.addEventListener('click', () => {
+    els.printScopeDialog.hidden = true;
+    printDocument(state.views);
+  });
+  $('#printScopeCancel')?.addEventListener('click', () => {
+    els.printScopeDialog.hidden = true;
+  });
   $('#btnSearch').addEventListener('click', openSearch);
   $('#btnShare').addEventListener('click', () => {
     if (!state.doc) return;
@@ -3070,6 +3218,9 @@ function bindUi() {
     }
     if (!els.gotoDialog.hidden && !els.gotoDialog.contains(event.target)) {
       els.gotoDialog.hidden = true;
+    }
+    if (els.printScopeDialog && !els.printScopeDialog.hidden && !els.printScopeDialog.contains(event.target)) {
+      els.printScopeDialog.hidden = true;
     }
   });
 
@@ -3419,6 +3570,7 @@ function bindUi() {
     const typing = target && (target.matches('input, textarea') || target.isContentEditable);
     if (event.key === 'Escape') {
       if (!els.closeConfirmDialog.hidden) els.closeConfirmDialog.hidden = true;
+      else if (els.printScopeDialog && !els.printScopeDialog.hidden) els.printScopeDialog.hidden = true;
       else if (!els.urlImageDialog.hidden) { els.urlImageDialog.hidden = true; pendingUrlInsertAt = null; }
       else if (!els.pageMenu.hidden) closePageMenu();
       else if (!els.searchbar.hidden) closeSearch();
@@ -3453,7 +3605,8 @@ function bindUi() {
       }
       if (key === 'p') {
         event.preventDefault();
-        printDocument();
+        if (event.shiftKey) printSelectedPages();
+        else openPrintDialog();
         return;
       }
       if (key === 'f') {

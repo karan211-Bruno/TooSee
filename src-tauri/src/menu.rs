@@ -37,6 +37,7 @@ pub fn build_app_menu(app: &AppHandle) -> tauri::Result<Menu<Wry>> {
         .item(&MenuItemBuilder::with_id("action:export-image", "이미지로 내보내기…").build(app)?)
         .separator()
         .item(&MenuItemBuilder::with_id("action:print", "프린트…").accelerator("CmdOrCtrl+P").build(app)?)
+        .item(&MenuItemBuilder::with_id("action:print-selected", "선택한 페이지 프린트…").accelerator("CmdOrCtrl+Shift+P").build(app)?)
         .separator()
         .item(&PredefinedMenuItem::close_window(app, Some("닫기"))?)
         .build()?;
@@ -186,7 +187,7 @@ pub fn handle_menu_event(app: &AppHandle, event: MenuEvent) {
         "help:about" => {
             app.dialog()
                 .message(
-                    "TooSee 2.0.1\n\n\
+                    "TooSee 2.0.2\n\n\
                      Mac 스타일 PDF·이미지 뷰어 및 주석 편집기.\n\
                      PDF 주석(하이라이트·도형·텍스트·서명), 페이지 회전·뒤집기·삭제·이미지 삽입, 검색, 인쇄를 지원합니다.\n\n\
                      Built with Rust · Tauri v2 · PDF.js · pdf-lib.",

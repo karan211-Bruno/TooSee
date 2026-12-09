@@ -121,13 +121,18 @@
           <button class="side-tab" data-tab="annots">주석</button>
           <button class="side-action" id="btnSidebarMenu" title="페이지 회전·뒤집기">⋯</button>
         </div>
-        <div class="sidebar-hint" id="thumbHint">선택 후 Delete 삭제 · 그림 끌어다 넣기</div>
+        <div class="sidebar-hint" id="thumbHint">다중 선택(Shift/Ctrl) · Delete 삭제 · 선택 인쇄</div>
         <div class="sidebar-insert-bar" id="sidebarInsertBar" hidden>
           <button class="side-insert-btn" id="btnInsertImageFile" title="바탕화면/폴더에서 그림 파일 삽입 (⇧⌘I)">
             <svg><use href="#i-image"/></svg><span>그림 파일</span>
           </button>
           <button class="side-insert-btn" id="btnInsertImageUrl" title="인터넷 이미지 URL로 삽입">
             <svg><use href="#i-globe"/></svg><span>인터넷 그림</span>
+          </button>
+        </div>
+        <div class="sidebar-print-bar" id="sidebarPrintBar" hidden>
+          <button class="side-print-btn" id="btnPrintSelected" title="왼쪽에서 선택한 페이지만 인쇄 (⇧⌘P / Ctrl+Shift+P)">
+            <svg><use href="#i-print"/></svg><span id="btnPrintSelectedLabel">선택한 페이지 인쇄</span>
           </button>
         </div>
         <div class="sidebar-body" id="thumbList" tabindex="0"></div>
@@ -191,6 +196,8 @@
           <button data-action="insert-image-file" role="menuitem"><svg><use href="#i-image"/></svg><span>여기에 그림 파일 삽입…</span></button>
           <button data-action="insert-image-url" role="menuitem"><svg><use href="#i-globe"/></svg><span>인터넷 그림 URL 삽입…</span></button>
           <div class="pm-sep"></div>
+          <button data-action="print-selected" role="menuitem"><svg><use href="#i-print"/></svg><span id="pmPrintSelectedLabel">선택한 페이지 인쇄</span></button>
+          <div class="pm-sep"></div>
           <button data-action="duplicate" role="menuitem"><svg><use href="#i-copy"/></svg><span>페이지 복사</span></button>
           <button data-action="delete" class="danger" role="menuitem"><svg><use href="#i-trash"/></svg><span>페이지 삭제 (Del)</span></button>
         </div>
@@ -201,6 +208,35 @@
           <div class="goto-actions">
             <button id="urlImageCancel">취소</button>
             <button id="urlImageGo" class="primary">삽입</button>
+          </div>
+        </div>
+        <div id="printScopeDialog" class="modal-dialog" hidden>
+          <div class="modal-title">인쇄할 페이지 범위</div>
+          <div class="print-scope-list">
+            <button id="printScopeSelected" class="scope-option primary-option">
+              <svg><use href="#i-print"/></svg>
+              <span class="scope-text">
+                <strong id="printScopeSelectedTitle">선택한 페이지만 인쇄</strong>
+                <small id="printScopeSelectedDetail"></small>
+              </span>
+            </button>
+            <button id="printScopeCurrent" class="scope-option">
+              <svg><use href="#i-doc"/></svg>
+              <span class="scope-text">
+                <strong id="printScopeCurrentTitle">현재 페이지만 인쇄</strong>
+                <small id="printScopeCurrentDetail"></small>
+              </span>
+            </button>
+            <button id="printScopeAll" class="scope-option">
+              <svg><use href="#i-file"/></svg>
+              <span class="scope-text">
+                <strong id="printScopeAllTitle">전체 페이지 인쇄</strong>
+                <small id="printScopeAllDetail"></small>
+              </span>
+            </button>
+          </div>
+          <div class="goto-actions">
+            <button id="printScopeCancel">취소</button>
           </div>
         </div>
         <div id="closeConfirmDialog" class="modal-dialog" hidden>

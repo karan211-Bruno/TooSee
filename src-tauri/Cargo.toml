@@ -1,6 +1,6 @@
 [package]
 name = "toosee"
-version = "2.0.1"
+version = "2.0.2"
 description = "TooSee — Mac-style PDF & image viewer with annotations (Rust / Tauri v2)"
 authors = ["Woori Studio"]
 license = "MIT"
