@@ -245,11 +245,11 @@ async function openDocument(doc) {
     if (doc.kind === 'pdf') {
       const task = pdfjsLib.getDocument({
         data: new Uint8Array(doc.data),
-        cMapUrl: './vendor/cmaps/',
+        cMapUrl: new URL('./vendor/cmaps/', import.meta.url).href,
         cMapPacked: true,
-        standardFontDataUrl: './vendor/standard_fonts/',
-        wasmUrl: './vendor/wasm/',
-        iccUrl: './vendor/iccs/',
+        standardFontDataUrl: new URL('./vendor/standard_fonts/', import.meta.url).href,
+        wasmUrl: new URL('./vendor/wasm/', import.meta.url).href,
+        iccUrl: new URL('./vendor/iccs/', import.meta.url).href,
       });
       const pdf = await task.promise;
       if (token !== state.loadToken) { pdf.destroy(); return; }

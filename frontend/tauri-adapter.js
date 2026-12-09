@@ -169,7 +169,7 @@
   async function embedAnnotationFont(pdfDoc) {
     try {
       if (!fontBytesPromise) {
-        fontBytesPromise = fetch('./fonts/NanumGothic-Regular.ttf').then((r) => {
+        fontBytesPromise = fetch(new URL('./fonts/NanumGothic-Regular.ttf', document.baseURI).href).then((r) => {
           if (!r.ok) throw new Error('font not found');
           return r.arrayBuffer();
         });
