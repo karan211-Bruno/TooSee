@@ -1,0 +1,155 @@
+name: Build & Release TooSee 2.0 (Rust / Tauri v2)
+
+on:
+  push:
+    tags:
+      - 'v*'
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  build-tauri:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - id: macos-universal
+            platform: macos-latest
+          - id: windows-x64
+            platform: windows-latest
+          - id: linux-x64
+            platform: ubuntu-24.04
+          - id: linux-arm64
+            platform: ubuntu-24.04-arm
+
+    runs-on: ${{ matrix.platform }}
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: 22
+
+      - name: Install Rust stable
+        uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: ${{ matrix.id == 'macos-universal' && 'aarch64-apple-darwin,x86_64-apple-darwin' || '' }}
+
+      - name: Install Linux system libraries
+        if: startsWith(matrix.id, 'linux-')
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y \
+            libwebkit2gtk-4.1-dev \
+            libappindicator3-dev \
+            librsvg2-dev \
+            patchelf \
+            libssl-dev \
+            file
+
+      - name: Rust cache
+        uses: swatinem/rust-cache@v2
+        with:
+          workspaces: './src-tauri -> target'
+
+      - name: Install Tauri CLI
+        run: npm install
+
+      - name: Build macOS Universal (.app, .dmg, .zip)
+        if: matrix.id == 'macos-universal'
+        run: |
+          npm run tauri -- build --target universal-apple-darwin --bundles app
+          mkdir -p release-files
+          APP="src-tauri/target/universal-apple-darwin/release/bundle/macos/TooSee.app"
+          ditto -c -k --norsrc --keepParent "$APP" "release-files/TooSee-2.0.0-macos-universal.zip"
+          mkdir -p dmg-stage
+          cp -R "$APP" dmg-stage/
+          ln -s /Applications dmg-stage/Applications
+          hdiutil create -volname "TooSee 2.0.0" -srcfolder dmg-stage -ov -format UDZO "release-files/TooSee-2.0.0-macos-universal.dmg"
+          ls -lh release-files/
+
+      - name: Build Windows x64 (NSIS .exe, .msi, portable .zip)
+        if: matrix.id == 'windows-x64'
+        shell: pwsh
+        run: |
+          npm run tauri -- build --bundles nsis,msi
+          New-Item -ItemType Directory -Force -Path release-files | Out-Null
+          Copy-Item "src-tauri/target/release/bundle/nsis/*.exe" "release-files/TooSee-Setup-2.0.0-x64.exe"
+          Copy-Item "src-tauri/target/release/bundle/msi/*.msi" "release-files/TooSee-2.0.0-x64.msi"
+          New-Item -ItemType Directory -Force -Path portable-stage | Out-Null
+          Copy-Item "src-tauri/target/release/toosee.exe" "portable-stage/TooSee.exe"
+          Compress-Archive -Path "portable-stage/TooSee.exe" -DestinationPath "release-files/TooSee-2.0.0-windows-x64.zip" -Force
+          Get-ChildItem release-files
+
+      - name: Build Linux (.deb, .AppImage, portable .tar.gz)
+        if: startsWith(matrix.id, 'linux-')
+        env:
+          NO_STRIP: "true"
+        run: |
+          ARCH_LABEL="${{ matrix.id == 'linux-arm64' && 'arm64' || 'amd64' }}"
+          TAR_LABEL="${{ matrix.id == 'linux-arm64' && 'arm64' || 'x64' }}"
+          npm run tauri -- build --bundles deb
+          mkdir -p release-files
+          cp src-tauri/target/release/bundle/deb/*.deb "release-files/toosee_2.0.0_${ARCH_LABEL}.deb"
+          # Also build AppImage when supported (best-effort)
+          if npm run tauri -- build --bundles appimage; then
+            cp src-tauri/target/release/bundle/appimage/*.AppImage "release-files/TooSee-2.0.0-linux-${TAR_LABEL}.AppImage" || true
+          fi
+          # Portable tar.gz
+          mkdir -p "toosee-2.0.0-linux-${TAR_LABEL}"
+          cp src-tauri/target/release/toosee "toosee-2.0.0-linux-${TAR_LABEL}/toosee"
+          tar -czf "release-files/toosee-2.0.0-linux-${TAR_LABEL}.tar.gz" "toosee-2.0.0-linux-${TAR_LABEL}"
+          ls -lh release-files/
+
+      - name: Upload build artifacts
+        uses: actions/upload-artifact@v4
+        with:
+          name: dist-${{ matrix.id }}
+          path: release-files/*
+
+  publish-release:
+    needs: build-tauri
+    runs-on: ubuntu-latest
+    steps:
+      - name: Download all artifacts
+        uses: actions/download-artifact@v4
+        with:
+          path: all-dist
+          merge-multiple: true
+
+      - name: Generate SHA256SUMS
+        run: |
+          cd all-dist
+          sha256sum * > TooSee-SHA256SUMS.txt
+          ls -lh
+          cat TooSee-SHA256SUMS.txt
+
+      - name: Create / Update GitHub Release
+        if: startsWith(github.ref, 'refs/tags/')
+        uses: softprops/action-gh-release@v2
+        with:
+          name: "TooSee 2.0.0 (Rust / Tauri v2)"
+          generate_release_notes: false
+          body: |
+            ## TooSee 2.0.0 — Rust (Tauri v2) 리라이트 릴리스
+
+            기존 Electron 1.0의 자바스크립트 메인 프로세스 크래시(`protocol.handle` 사전 호출 버그)를 해결하고, 백엔드를 **Rust + Tauri v2**로 전환해 배포 용량을 **10~40배 경량화**했습니다.
+
+            ### 주요 변경 및 새 기능
+            - **Rust / Tauri v2 네이티브 백엔드**: 초경량 실행 파일, 빠른 실행 속도, 낮은 메모리 사용량, 원자적 파일 저장
+            - **왼쪽 페이지 목록 `Delete` 삭제**: 썸네일 선택(단일, `⌘/Ctrl+클릭`, `Shift+클릭`, 화살표 이동) 후 `Delete`/`Backspace` 키로 불필요한 페이지 즉시 삭제
+            - **바탕화면·인터넷 그림 페이지 삽입**:
+              - 바탕화면/폴더에서 이미지 파일을 왼쪽 페이지 목록으로 끌어다 놓아 원하는 위치에 삽입
+              - 웹 브라우저에서 이미지를 왼쪽 페이지 목록으로 직접 끌어다 놓기 (Rust 백엔드로 CORS 우회 다운로드)
+              - 클립보드 이미지 붙여넣기(`⌘V`/`Ctrl+V`), 사이드바 `그림 파일`/`인터넷 그림` 버튼 지원
+            - **네이티브 이미지 디코딩**: TIFF(EXIF 회전 포함), JPEG XL(`jxl-oxide`), macOS HEIC(`sips`) 지원
+            - **버그 수정**: 복제 페이지 회전/뒤집기 충돌 해결, macOS 앱 시작 시 Finder 파일 열기 누락 해결
+
+            ### 플랫폼별 설치 파일
+            - **macOS (Apple Silicon + Intel 통합)**: `TooSee-2.0.0-macos-universal.dmg` / `.zip`
+            - **Windows (x64)**: `TooSee-Setup-2.0.0-x64.exe` (설치형), `TooSee-2.0.0-x64.msi`, `TooSee-2.0.0-windows-x64.zip` (포터블)
+            - **Ubuntu / Linux (x64 · arm64)**: `toosee_2.0.0_amd64.deb`, `toosee_2.0.0_arm64.deb`, `.AppImage`, `.tar.gz`
+          files: all-dist/*

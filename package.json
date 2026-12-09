@@ -1,0 +1,17 @@
+{
+  "name": "toosee",
+  "version": "2.0.0",
+  "description": "TooSee — Rust (Tauri v2) 기반 초경량 PDF·이미지 뷰어 및 주석 편집기",
+  "author": "Woori Studio",
+  "license": "MIT",
+  "private": true,
+  "scripts": {
+    "tauri": "tauri",
+    "dev": "tauri dev",
+    "build": "tauri build",
+    "build:mac": "tauri build --target universal-apple-darwin"
+  },
+  "devDependencies": {
+    "@tauri-apps/cli": "^2.5.0"
+  }
+}

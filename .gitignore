@@ -1,0 +1,10 @@
+# Dependencies & build artifacts
+node_modules/
+src-tauri/target/
+dist/
+
+# OS metadata
+.DS_Store
+._*
+Thumbs.db
+*.tmp
